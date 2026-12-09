@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# Virtualenv
+.venv/
+venv/
+
+# macOS
+.DS_Store
+
+# Local data + regenerable artifacts
+data/LOL-v2/
+output/cache/
+output/ablation/
+output/figures/
+
+# --- repo code, không push ảnh/checkpoint phụ ---
+output/images/
+output/reports/
+output/figures/
+output/checkpoints/refinement_head_fresh*.pth
+output/checkpoints/refinement_head_scratch.pth
+output/checkpoints/scratch_base.pth

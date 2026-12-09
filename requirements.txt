@@ -1,0 +1,14 @@
+# M1 Pro friendly stack (Python 3.12, arm64)
+torch>=2.3
+torchvision>=0.18
+numpy>=1.26
+matplotlib>=3.8
+opencv-python-headless>=4.8
+pillow>=10
+scipy>=1.10
+cma>=3.3
+einops>=0.7
+huggingface_hub>=0.23
+pyyaml>=6
+tqdm>=4.66
+ipykernel>=6.29
