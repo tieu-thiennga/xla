@@ -23,9 +23,7 @@ best-per-column (MLI 0.3317, CI 0.2085, E 7.2184, AG 0.1052).
 | **HVI-MAR (bản nộp)** | **0.4158** | **0.2099** | **7.4281** | **0.1087** | **+2.160** | ✅ |
 | From-scratch + head (fallback) | 0.4556 | 0.2174 | 7.5630 | 0.0906 | +2.378 | 3/4 |
 
-Bản nộp bài: `output/images/` (100 PNG, giữ tên `lowXXXXX.png`).
 
-Chất lượng 8-bit của bản nộp:
 
 | Chỉ số | Giá trị | Ngưỡng |
 |---|---:|---:|
