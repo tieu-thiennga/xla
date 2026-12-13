@@ -199,7 +199,7 @@ File: `src/models/hvi.py`.
 
 Code gốc nằm ở `src/third_party/HVI-CIDNet/net/` (MIT).
 
-Factory dùng chung: `src/models/factory.py::build_base("hvi" | "scratch")`.
+Factory dùng chung: `src/models/factory.py::build_base("hvi" | "scratch" | "retinex")`.
 
 ---
 
@@ -451,17 +451,18 @@ Guard chỉ chỉnh **15/100** ảnh trên bản nộp. Code đo: `src/tto.py::_
 ```text
 xla/
 ├── main.ipynb                 # notebook tổng: data → train → eval → ảnh
-├── train.py                   # CLI: head | scratch
+├── train.py                   # CLI: head | scratch | retinex
 ├── src/
 │   ├── dataset.py             # list_pairs, split_train_val, PairedDataset, CachedPairDataset
 │   ├── metrics.py             # MLI/CI/E/AG, BEAT_TARGETS, zbar, evaluate_folder
 │   ├── losses.py              # metric_loss, quality_penalty, detail_loss, SSIMLoss
-│   ├── training.py            # train_head, validate_head, train_scratch
+│   ├── training.py            # train_head, validate_head, train_scratch, train_retinex
 │   ├── guard.py               # quality_guard
 │   ├── models/
 │   │   ├── hvi.py             # HVIEnhancer
 │   │   ├── refinement.py      # RefinementHead, tone_forward
 │   │   ├── scratch.py         # ScratchUNet / ScratchEnhancer
+│   │   ├── retinex.py         # RetinexUNet / RetinexEnhancer (additive residual)
 │   │   └── factory.py         # build_base
 │   ├── pipeline/              # script CLI từng bước
 │   └── third_party/           # HVI-CIDNet gốc (MIT)
@@ -614,7 +615,41 @@ python train.py scratch --epochs 32 --stage1 10 --ramp 4 \
     --output-mode gamma_res --local-scale 0.15 --exposure-weight 0 \
     --out output/checkpoints/scratch_base.pth
 bash src/pipeline/run_scratch.sh
+
+# Retinex + CNN (ablation, không dùng transformer)
+python train.py retinex --width 16 --epochs 30 --stage1 10 \
+    --crop 192 --val-every 5 --workers 0 \
+    --out output/checkpoints/retinex_base.pth
+# Tùy chọn: fine-tune base với phạt noise vùng phẳng
+python train.py retinex --init output/checkpoints/retinex_base.pth \
+    --noise-weight 4.0 --epochs 15 --lr 5e-5 --crop 256 \
+    --out output/checkpoints/retinex_base_ft.pth
+python src/pipeline/01_cache_base.py --kind retinex \
+    --weights output/checkpoints/retinex_base.pth
+# Head dùng lại của HVI (head train riêng trên base Retinex cho kết quả tệ hơn)
+python src/pipeline/12_tune_retinex.py --cache output/cache/retinex_train \
+    --checkpoint output/checkpoints/refinement_head.pth \
+    --details 2.5 --gains 1.30 --transfers 2.8 --base-denoise 4 \
+    --post-gammas 1.15 --post-contrasts 1.55 --post-clahes 2.5 --post-clahe-tiles 8
+bash src/pipeline/run_retinex.sh
 ```
+
+**Retinex ablation — số đo trên 87 ảnh validation** (target CI 0.2085, AG 0.1052):
+
+| Cấu hình | MLI | CI | E | AG | z̄ | noise |
+|---|---:|---:|---:|---:|---:|---:|
+| base-denoise 4, pg 1.15, tile 8, CLAHE 2.5 | 0.412 | 0.2140 | 7.367 | 0.1184 | **+2.194** | 0.0284 |
+| base-denoise 4, pg 1.33, tile 8, CLAHE 1.5 | 0.356 | 0.2115 | 7.282 | 0.1144 | +1.778 | 0.0280 |
+| không denoise, tile 32, CLAHE 0.8 | 0.388 | 0.2281 | 7.387 | 0.1749 | +2.591 | 0.0364 |
+
+**Test (một lần, không tune):** MLI 0.4411, CI 0.2289, E 7.3169, **AG 0.0860**,
+z̄ +2.1421 → vượt 3/4 metric, **trượt AG** (0.0860 < 0.1052).
+
+Base Retinex 16-wide có noise vùng phẳng ~0.015 (HVI ~0.0035); 25/87 ảnh tối có
+noise > 0.04 sau post-render khi không denoise base. Guard kéo 83/87 ảnh val và
+90/100 ảnh Test về base để chặn crushed-black/halo, làm mất high-frequency
+energy — đúng thứ AG thưởng. Nhánh này **không đạt chất lượng ảnh của bản nộp
+HVI**, nên chỉ là ablation.
 
 ---
 

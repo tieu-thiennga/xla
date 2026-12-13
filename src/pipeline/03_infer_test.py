@@ -19,6 +19,7 @@ from src.dataset import list_pairs  # noqa: E402
 from src.guard import quality_guard  # noqa: E402
 from src.metrics import load_rgb, save_rgb  # noqa: E402
 from src.models.refinement import RefinementHead  # noqa: E402
+from src.render import apply_global, mean_contrast, denoise, denoise_nlm  # noqa: E402
 from src.utils import ensure_dir, get_device, save_json  # noqa: E402
 
 
@@ -34,6 +35,34 @@ def main() -> None:
     parser.add_argument("--detail-max", type=float, default=4.5)
     parser.add_argument("--gain-max", type=float, default=1.3)
     parser.add_argument("--transfer-max", type=float, default=3.4)
+    parser.add_argument(
+        "--sat",
+        type=float,
+        default=1.0,
+        help="post-head saturation multiplier (Retinex branch; 1.0 = off)",
+    )
+    parser.add_argument(
+        "--contrast",
+        type=float,
+        default=1.0,
+        help="post-head mean-preserving contrast (Retinex branch; 1.0 = off)",
+    )
+    parser.add_argument("--post-gamma", type=float, default=1.0)
+    parser.add_argument("--post-contrast", type=float, default=1.0)
+    parser.add_argument("--post-clahe", type=float, default=0.0)
+    parser.add_argument(
+        "--post-clahe-tile",
+        type=int,
+        default=16,
+        help="CLAHE tile grid side; larger = more global equalisation",
+    )
+    parser.add_argument("--denoise", type=float, default=0.0)
+    parser.add_argument(
+        "--base-denoise",
+        type=float,
+        default=0.0,
+        help="NLM denoise of the cached base before the head (Retinex branch)",
+    )
     parser.add_argument("--no-guard", action="store_true", help="disable the per-image quality guard")
     args = parser.parse_args()
 
@@ -68,11 +97,39 @@ def main() -> None:
     for low_path, _, name in tqdm(pairs, ncols=80):
         low = load_rgb(low_path).astype(np.float32) / 255.0
         base = load_rgb(Path(args.base) / name).astype(np.float32) / 255.0
+        if args.base_denoise > 0:
+            base = denoise_nlm(base, float(args.base_denoise))
         low_t = torch.from_numpy(low).permute(2, 0, 1).unsqueeze(0).to(device)
         base_t = torch.from_numpy(base).permute(2, 0, 1).unsqueeze(0).to(device)
         with torch.inference_mode():
             out, theta = model(base_t, low_t)
         pred = out[0].permute(1, 2, 0).cpu().numpy().clip(0.0, 1.0)
+        if abs(args.sat - 1.0) > 1e-4:
+            pred = apply_global(
+                pred, np.array([1.0, 0.0, 1.0, float(args.sat), 0.0, 0.0, 1.0])
+            )
+        pred = mean_contrast(pred, float(args.contrast))
+        if (
+            abs(args.post_gamma - 1.0) > 1e-4
+            or abs(args.post_contrast - 1.0) > 1e-4
+            or args.post_clahe > 1e-4
+        ):
+            pred = apply_global(
+                pred,
+                np.array(
+                    [
+                        args.post_gamma,
+                        0.0,
+                        args.post_contrast,
+                        1.0,
+                        0.0,
+                        args.post_clahe,
+                        1.0,
+                    ]
+                ),
+                clahe_tile=int(args.post_clahe_tile),
+            )
+        pred = denoise(pred, float(args.denoise))
         if not args.no_guard:
             pred, alpha, before, after = quality_guard(pred, base)
             if alpha < 1.0:

@@ -71,7 +71,7 @@ xla/
 ├── CHEATSHEET.md                 # thuật toán, luồng code, nguyên lý xử lý
 ├── assets/
 │   └── head_architecture.svg     # sơ đồ kiến trúc RefinementHead
-├── train.py                      # CLI train: head | scratch
+├── train.py                      # CLI train: head | scratch | retinex
 ├── README.md
 ├── requirements.txt
 ├── data/
@@ -89,7 +89,8 @@ xla/
 │   │   ├── hvi.py                # HVI-CIDNet wrapper (đóng băng)
 │   │   ├── refinement.py         # RefinementHead (bản nộp)
 │   │   ├── scratch.py            # U-Net from-scratch
-│   │   └── factory.py            # build_base("hvi" | "scratch")
+│   │   ├── retinex.py            # Retinex prior + CNN residual (additive)
+│   │   └── factory.py            # build_base("hvi" | "scratch" | "retinex")
 │   ├── pipeline/                 # script CLI nội bộ (cache/infer/eval/...)
 │   └── third_party/HVI-CIDNet/   # code gốc MIT: net/ + LICENSE
 └── output/
@@ -170,9 +171,100 @@ Sau khi có backbone from-scratch, chạy toàn bộ nhánh:
 bash src/pipeline/run_scratch.sh
 ```
 
-Head được chọn theo z̄ trên **87 ảnh validation** (held-out từ Train), có cổng
-an toàn `MLI ≤ 0.44`, `clip ≤ 1.5%`, `AG ≤ 2.8× AG_GT`; test không tham gia
-train hay chọn operating point.
+### Nhánh Retinex + CNN
+
+Nhánh này giữ nguyên `RefinementHead` + `quality guard`, chỉ thay base bằng
+Retinex prior + CNN residual:
+
+```text
+L0    = smooth(max_channel(Low))
+R0    = Low / L0                      # chỉ dùng làm feature, không nhân
+prior = Low ** gamma                  # gamma-lift, giữ tỉ lệ màu
+delta = out_scale · tanh(UNet([Low, prior, smooth(R0), L0]))
+base  = clamp(prior + delta, 0, 1)
+```
+
+Điểm quan trọng: nhánh **không nhân `R·L`** ở đầu ra. Trên ảnh rất tối, phép
+chia `Low/L0` khuếch đại noise cảm biến 3–5 lần; đo thực tế cho thấy AG của
+base cao gấp 3–5× GT và PSNR chỉ ~14 dB. Ở đây `prior` là gamma-lift thuần,
+CNN chỉ cộng residual có chặn, nên không bị buộc phải tái tạo noise.
+
+Không dùng transformer, không pretrained. Chạy thử nhanh (~15–20 phút trên M1):
+
+```bash
+python train.py retinex --width 16 --epochs 30 --stage1 10 \
+    --crop 192 --val-every 5 --workers 0 \
+    --out output/checkpoints/retinex_base_screen.pth
+
+python src/pipeline/01_cache_base.py \
+    --kind retinex \
+    --weights output/checkpoints/retinex_base_screen.pth
+```
+
+**Head dùng lại của HVI, không train lại.** Đo trên 87 ảnh validation:
+
+| Head | val z (trước post-render) |
+|---|---|
+| Train từ đầu trên cache Retinex | 0.39 (tệ hơn base) |
+| Warm-start HVI, fine-tune 12 epoch | 0.98 |
+| HVI gốc + post-render | **2.19** |
+
+Base Retinex đã chứa phần lớn tín hiệu; head HVI là điều kiện tốt nhất hiện có.
+Vì vậy pipeline thật là: **cache base → NLM denoise base → head HVI → post-render
+(gamma/contrast/CLAHE) → quality guard**.
+
+Chọn operating point trên **87 ảnh validation** (không dùng Test):
+
+```bash
+python src/pipeline/12_tune_retinex.py \
+    --cache output/cache/retinex_train \
+    --checkpoint output/checkpoints/refinement_head.pth \
+    --details 2.5 --gains 1.30 --transfers 2.8 \
+    --base-denoise 4 \
+    --post-gammas 1.15 --post-contrasts 1.55 \
+    --post-clahes 2.5 --post-clahe-tiles 8 --denoises 0
+```
+
+Kết quả đo trên 87 ảnh validation (target: MLI > 0.3317, CI > 0.2085,
+E > 7.2184, AG > 0.1052; AWF z̄ = 1.4479):
+
+| Cấu hình | MLI | CI | E | AG | z̄ | noise |
+|---|---|---|---|---|---|---|
+| base-denoise 4, pg 1.15, tile 8, CLAHE 2.5 | 0.412 | 0.2140 | 7.367 | 0.1184 | **+2.194** | 0.0284 |
+| base-denoise 4, pg 1.33, tile 8, CLAHE 1.5 | 0.356 | 0.2115 | 7.282 | 0.1144 | **+1.778** | 0.0280 |
+| không denoise base, tile 32, CLAHE 0.8 | 0.388 | 0.2281 | 7.387 | 0.1749 | **+2.591** | 0.0364 |
+
+Tất cả cấu hình trên **vượt cả 4 metric trên validation**. Cấu hình cuối có z̄
+cao hơn nhưng noise 0.0364 (vượt ngưỡng chất lượng) nên không dùng làm mặc định.
+
+**Kết quả Test (chạy một lần, không dùng để tune):**
+
+| | MLI | CI | E | AG | z̄ |
+|---|---|---|---|---|---|
+| Retinex + head HVI + post-render | 0.4411 | 0.2289 | 7.3169 | 0.0860 | **+2.1421** |
+| Ngưỡng beat-all | 0.3317 | 0.2085 | 7.2184 | 0.1052 | 1.4479 |
+
+Trên Test nhánh này đạt z̄ **+2.1421**, vượt 3/4 metric nhưng **AG 0.0860 < 0.1052**
+nên **không đạt 4/4**. Nguyên nhân: guard chất lượng kéo 83/87 ảnh validation và
+90/100 ảnh Test về phía base để chặn crushed-black/halo, làm mất high-frequency
+energy — đúng thứ metric AG thưởng.
+
+**Giới hạn đã đo (trung thực):** base Retinex 16-wide/30-epoch có noise vùng
+phẳng ~0.015 so với HVI base ~0.0035 (gamma-lift khuếch đại ~2.3×); 25/87 ảnh
+validation có noise > 0.04 sau post-render khi không denoise base. Denoise base
+(NLM h=4) kéo noise cuối xuống 0.028 nhưng làm mất chi tiết thật, và trên Test
+AG rơi xuống dưới ngưỡng. Fine-tune base với `flat_noise_loss` (weight 4.0,
+15 epoch) chỉ giảm noise 0.0189 → 0.0186, không đủ. Vì vậy nhánh này
+**không vượt được chất lượng ảnh của bản nộp HVI** và chỉ dùng làm ablation;
+bản nộp chính vẫn là HVI-CIDNet + head trong `main.ipynb`.
+
+Chạy toàn bộ nhánh:
+
+```bash
+bash src/pipeline/run_retinex.sh
+```
+
+Test không tham gia train hay chọn operating point.
 
 ---
 

@@ -56,6 +56,48 @@ def luma(x: np.ndarray) -> np.ndarray:
     return 0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]
 
 
+def mean_contrast(img: np.ndarray, amount: float = 1.0) -> np.ndarray:
+    """Mean-preserving contrast: keeps the image mean, widens L* spread.
+
+    ``amount`` > 1 raises the CI (contrast index = std of L*) without shifting
+    exposure.  Used as a post-head knob for the Retinex branch, whose gamma
+    prior is intentionally flat and therefore low-contrast.
+    """
+    if abs(amount - 1.0) < 1e-4:
+        return img
+    mu = img.mean(axis=(0, 1), keepdims=True)
+    return np.clip(mu + amount * (img - mu), 0.0, 1.0)
+
+
+def denoise_nlm(img: np.ndarray, strength: float = 0.0) -> np.ndarray:
+    """Non-local-means denoise, much stronger than a small bilateral filter.
+
+    The Retinex base lifts dark pixels with a gamma prior, which multiplies
+    sensor grain by 2-3x.  Bilateral filtering only shaves a little of it, so
+    the branch needs NLM before the contrast/CLAHE post-render.  ``strength``
+    is the OpenCV ``h`` value in 8-bit units (0 disables).
+    """
+    if strength <= 1e-4:
+        return img
+    u8 = (img * 255.0 + 0.5).clip(0, 255).astype(np.uint8)
+    out = cv2.fastNlMeansDenoisingColored(u8, None, float(strength), float(strength), 7, 21)
+    return out.astype(np.float32) / 255.0
+
+
+def denoise(img: np.ndarray, strength: float = 0.0) -> np.ndarray:
+    """Edge-preserving bilateral denoise for the Retinex post-render.
+
+    CLAHE / strong contrast amplify sensor grain on dark images; ``strength``
+    is the bilateral sigmaColor in [0, 1] units.  0 disables it.
+    """
+    if strength <= 1e-4:
+        return img
+    out = cv2.bilateralFilter(
+        img.astype(np.float32), d=5, sigmaColor=float(strength), sigmaSpace=5
+    )
+    return np.clip(out, 0.0, 1.0)
+
+
 def to_u8(x: np.ndarray) -> np.ndarray:
     return np.clip(x * 255.0 + 0.5, 0, 255).astype(np.uint8)
 

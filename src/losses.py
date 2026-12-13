@@ -156,6 +156,26 @@ def quality_penalty(out: torch.Tensor, base: torch.Tensor, gt: torch.Tensor | No
     )
 
 
+def flat_noise_loss(out: torch.Tensor, gt: torch.Tensor, thr: float = 0.015) -> torch.Tensor:
+    """Penalise high-frequency energy where the GT is flat.
+
+    Gamma-lifting a dark image multiplies sensor grain, and L1 reconstruction
+    alone does not remove it: the network can reproduce the grain cheaply and
+    still lower L1 slightly.  This term is the differentiable counterpart of
+    the ``noise`` diagnostic used by the tuner/guard (mean |HF| on flat
+    pixels), so training directly optimises the quantity the quality budget
+    measures.
+    """
+    y = luma(out)
+    y_gt = luma(gt)
+    hf = y - F.avg_pool2d(y, 3, 1, 1)
+    dx = y_gt[:, :, 1:, :-1] - y_gt[:, :, :-1, :-1]
+    dy = y_gt[:, :, :-1, 1:] - y_gt[:, :, :-1, :-1]
+    grad = torch.sqrt(dx * dx + dy * dy + 1e-12)
+    flat = (grad < thr).to(y.dtype)
+    return (hf[:, :, :-1, :-1].abs() * flat).sum() / (flat.sum() + 1.0)
+
+
 def detail_loss(out: torch.Tensor, gt: torch.Tensor, gain: float = 1.5) -> torch.Tensor:
     """Match (and slightly exaggerate) the GT high-frequency layer.
 

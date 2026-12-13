@@ -24,3 +24,9 @@ output/figures/
 output/checkpoints/refinement_head_fresh*.pth
 output/checkpoints/refinement_head_scratch.pth
 output/checkpoints/scratch_base.pth
+output/checkpoints/refinement_head_retinex*.pth
+output/checkpoints/retinex_base*.pth
+output/checkpoints/*.history.json
+
+# Editor
+.vscode/

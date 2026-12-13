@@ -4,6 +4,7 @@
 Usage:
     python train.py head      [options]   # refinement head on cached backbone
     python train.py scratch   [options]   # from-scratch U-Net backbone (no pretrained)
+    python train.py retinex   [options]   # Retinex + CNN backbone (no pretrained)
     python train.py head --help           # see all options
 
 The implementation lives in ``src/pipeline/``.  This wrapper keeps the project
@@ -20,6 +21,7 @@ ROOT = Path(__file__).resolve().parent
 TARGETS = {
     "head": ROOT / "src" / "pipeline" / "02_train_head.py",
     "scratch": ROOT / "src" / "pipeline" / "10_train_scratch.py",
+    "retinex": ROOT / "src" / "pipeline" / "11_train_retinex.py",
 }
 
 

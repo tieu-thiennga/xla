@@ -1,10 +1,11 @@
 #!/usr/bin/env python
-"""Run HVI-CIDNet once and cache the enhanced base images for train/test.
+"""Run a backbone once and cache the enhanced base images for train/test.
 
-Caching is the key M1-Pro optimisation: the 7.6 MB HVI checkpoint runs for
+Caching is the key M1-Pro optimisation: the fixed HVI checkpoint runs for
 ~0.16 s per 600x400 image, so the whole dataset is processed in a few minutes.
 The small refinement head can then be trained for many epochs without ever
-running the transformer again.
+running the backbone again.  The same cache script works for the from-scratch
+U-Net and Retinex-CNN branches via ``--kind``.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from src.utils import get_device  # noqa: E402
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default=str(ROOT / "data" / "LOL-v2" / "Real_captured"))
-    parser.add_argument("--kind", default="hvi", choices=["hvi", "scratch"])
+    parser.add_argument("--kind", default="hvi", choices=["hvi", "scratch", "retinex"])
     parser.add_argument("--weights", default=None)
     parser.add_argument("--out", default=str(ROOT / "output" / "cache"))
     parser.add_argument("--alpha", type=float, default=0.8)
