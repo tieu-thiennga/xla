@@ -189,7 +189,8 @@ chia `Low/L0` khuếch đại noise cảm biến 3–5 lần; đo thực tế ch
 base cao gấp 3–5× GT và PSNR chỉ ~14 dB. Ở đây `prior` là gamma-lift thuần,
 CNN chỉ cộng residual có chặn, nên không bị buộc phải tái tạo noise.
 
-Không dùng transformer, không pretrained. Chạy thử nhanh (~15–20 phút trên M1):
+Backbone không dùng transformer và train từ đầu, không pretrained. Chạy thử nhanh
+(~15–20 phút trên M1):
 
 ```bash
 python train.py retinex --width 16 --epochs 30 --stage1 10 \
