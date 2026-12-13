@@ -673,8 +673,11 @@ Chất lượng 8-bit (trung bình 100 ảnh):
 | halo | 0.1042 | ≤ max(0.16, 2.2×base) |
 | colour shift | 0.0054 | ≤ 0.030 |
 
-Guard chỉnh **15/100** ảnh. md5 bộ ảnh nộp:
-`385646574fbcfffc616b0999c0e0ddb2`.
+Guard chỉnh **15/100** ảnh. Kiểm tra tính toàn vẹn bộ ảnh nộp:
+
+```bash
+md5 -q output/images/*.png | md5   # 0edc98540743fe111e55c6675174e868
+```
 
 ### Điểm yếu đã biết
 
@@ -697,7 +700,7 @@ Guard chỉnh **15/100** ảnh. md5 bộ ảnh nộp:
 ## 14. Checklist trước khi nộp
 
 - [ ] `output/images/` có đúng **100** file `lowXXXXX.png`.
-- [ ] `md5` bộ ảnh khớp `385646574fbcfffc616b0999c0e0ddb2`.
+- [ ] `md5 -q output/images/*.png | md5` = `0edc98540743fe111e55c6675174e868`.
 - [ ] `output/reports/eval_submission.json` có `4/4: true`, z̄ `+2.1602`.
 - [ ] `output/reports/quality_submission.json` đủ clip/near/noise/halo/color.
 - [ ] Không có ảnh nào bị train/chọn từ test.
